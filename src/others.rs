@@ -10,6 +10,8 @@ pub struct StaffSpec {
     pub cmper: u32,
     /// The `textBlock` of the staff's full name.
     pub full_name: u32,
+    /// The `textBlock` of its abbreviated name (`abbrvName`; 0: none).
+    pub abbrv_name: u32,
     /// Index into the clef table.
     pub default_clef: i64,
     /// The staff has its own time signatures (in `details/floats`).
@@ -17,6 +19,53 @@ pub struct StaffSpec {
     /// The staff has its own key signatures (in `details/floats`).
     pub float_keys: bool,
     pub transposition: Option<StaffTransposition>,
+    /// `notationStyle`: `tab` for a tablature staff, `percussion`, or
+    /// none (standard notation).
+    pub notation_style: Option<String>,
+    /// The `fretInst` a tablature staff's strings come from (`fretInstID`;
+    /// 0: none).
+    pub fret_inst_id: u32,
+    /// A tablature staff's capo fret (`capoPos`; 0: none).
+    pub capo_pos: i64,
+}
+
+impl StaffSpec {
+    /// Whether the staff is drawn as tablature.
+    pub fn is_tablature(&self) -> bool {
+        self.notation_style.as_deref() == Some("tab")
+    }
+}
+
+/// `fretInst`: a fretted instrument's strings.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FretInst {
+    pub cmper: u32,
+    /// Its strings, in the order listed (`string`).
+    pub strings: Vec<FretString>,
+}
+
+/// One string of a [`FretInst`].
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FretString {
+    /// The open string's MIDI pitch (60: middle C).
+    pub pitch: i64,
+    /// Frets the nut is moved by (`nutOffset`).
+    pub nut_offset: i64,
+}
+
+impl FretInst {
+    pub(crate) fn read(e: &Element) -> Self {
+        Self {
+            cmper: cmper(e),
+            strings: e
+                .children_named("string")
+                .map(|s| FretString {
+                    pitch: s.int("pitch"),
+                    nut_offset: s.int("nutOffset"),
+                })
+                .collect(),
+        }
+    }
 }
 
 /// A staff's `<transposition>`.
@@ -118,6 +167,8 @@ pub struct MeasSpec {
     pub for_rep_bar: bool,
     /// A backward repeat at the end.
     pub bac_rep_bar: bool,
+    /// The time signature is drawn abbreviated: 4/4 as C, 2/2 as ¢.
+    pub abbrv_time: bool,
 }
 
 /// `frameSpec`: a frame's (one layer of one measure on one staff) range
@@ -130,13 +181,41 @@ pub struct FrameSpec {
     pub end_entry: u32,
 }
 
-/// `clefList`: one clef of a mid-measure clef change.
+/// `clefEnum` (older files: `clefList`): one clef of a mid-measure clef
+/// change.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ClefList {
     pub cmper: u32,
     pub inci: u32,
     /// Index into the clef table.
     pub clef: i64,
+    /// Where the clef takes effect in the measure, in EDU.
+    pub x_edu_pos: i64,
+}
+
+/// `clefDef`: one entry of the document's clef table
+/// (`options/clefOptions`), by its `index` attribute.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ClefDef {
+    pub index: u32,
+    /// The clef's character in the default music font.
+    pub clef_char: u32,
+    /// Middle C's staff position (`adjust`): steps below the top line,
+    /// negative (-10 for treble, 2 for bass).
+    pub middle_c_pos: i64,
+    /// Drawn as a shape rather than a character.
+    pub is_shape: bool,
+}
+
+impl ClefDef {
+    pub(crate) fn read(e: &Element) -> Option<Self> {
+        Some(Self {
+            index: e.attr_u32("index")?,
+            clef_char: e.int("clefChar") as u32,
+            middle_c_pos: e.int("adjust"),
+            is_shape: e.flag("isShape"),
+        })
+    }
 }
 
 /// `fontName`: a font family, referenced by id (0: the default music
@@ -186,6 +265,12 @@ pub struct TextExprDef {
     pub cmper: u32,
     /// The `texts/expression` holding its text.
     pub text_id_key: u32,
+    /// Its [`MarkingCategory`] (0: none).
+    pub category_id: u32,
+    /// How an automatic rehearsal mark numbers itself (`letters`,
+    /// `letNum`, `lettersLc`, `letNumLc`, `numbers`, `measNum`); set on
+    /// rehearsal marks.
+    pub rehearsal_mark_style: Option<String>,
 }
 
 /// `smartShape`: a slur, hairpin, line, ...
@@ -256,6 +341,29 @@ impl TimeUpper {
     }
 }
 
+/// `multiStaffInstGroup`: an instrument written on several staves (a
+/// piano's two, an organ's three).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MultiStaffInstGroup {
+    pub cmper: u32,
+    /// Its staves (`staffNum1`..`staffNum3`, zeros left out), top first.
+    pub staff_nums: Vec<u32>,
+}
+
+impl MultiStaffInstGroup {
+    pub(crate) fn read(e: &Element) -> Self {
+        Self {
+            cmper: e.attr_u32("cmper").unwrap_or(0),
+            staff_nums: ["staffNum1", "staffNum2", "staffNum3"]
+                .into_iter()
+                .map(|name| e.int(name))
+                .filter(|&n| n > 0)
+                .map(|n| n as u32)
+                .collect(),
+        }
+    }
+}
+
 /// `textBlock`: a block of text, its content in `texts/blockText`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TextBlock {
@@ -283,10 +391,14 @@ impl StaffSpec {
         Self {
             cmper: cmper(e),
             full_name: e.int("fullName") as u32,
+            abbrv_name: e.int("abbrvName") as u32,
             default_clef: e.int("defaultClef"),
             float_time: e.flag("floatTime"),
             float_keys: e.flag("floatKeys"),
             transposition,
+            notation_style: e.child_text("notationStyle").map(|t| t.trim().to_string()),
+            fret_inst_id: e.int("fretInstID") as u32,
+            capo_pos: e.int("capoPos"),
         }
     }
 }
@@ -310,6 +422,7 @@ impl MeasSpec {
             barline: e.child_text("barline").map(str::to_string),
             for_rep_bar: e.flag("forRepBar"),
             bac_rep_bar: e.flag("bacRepBar"),
+            abbrv_time: e.flag("abbrvTime"),
         }
     }
 }
@@ -331,6 +444,7 @@ impl ClefList {
             cmper: cmper(e),
             inci: inci(e),
             clef: e.int("clef"),
+            x_edu_pos: e.int("xEduPos"),
         }
     }
 }
@@ -376,7 +490,28 @@ impl TextExprDef {
         Self {
             cmper: cmper(e),
             text_id_key: e.int("textIDKey") as u32,
+            category_id: e.int("categoryID") as u32,
+            rehearsal_mark_style: e.child_text("rehearsalMarkStyle").map(str::to_string),
         }
+    }
+}
+
+/// A marking category (dynamics, tempo marks, rehearsal marks, ...): any
+/// `<others>` record with a `categoryType`, by its cmper.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MarkingCategory {
+    pub cmper: u32,
+    /// `dynamics`, `tempoMarks`, `tempoAlts`, `expressiveText`,
+    /// `techniqueText`, `rehearsalMarks` or `misc`.
+    pub category_type: String,
+}
+
+impl MarkingCategory {
+    pub(crate) fn read(e: &Element) -> Option<Self> {
+        Some(Self {
+            cmper: cmper(e),
+            category_type: e.child_text("categoryType")?.trim().to_string(),
+        })
     }
 }
 

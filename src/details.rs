@@ -88,6 +88,99 @@ pub struct ArticAssign {
     pub hide: bool,
 }
 
+/// Which lyric text a syllable comes from: a verse, a chorus or a
+/// section, each numbered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LyricKind {
+    Verse,
+    Chorus,
+    Section,
+}
+
+/// `lyrDataVerse`/`lyrDataChorus`/`lyrDataSection`: a lyric syllable
+/// sung on an entry.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LyricAssign {
+    pub entnum: u32,
+    pub inci: u32,
+    pub kind: LyricKind,
+    /// The lyric text's number (`texts/verse number=...`).
+    pub lyric_number: u32,
+    /// The syllable within that text, from 1.
+    pub syll: u32,
+    /// A word extension's length (EVPU; 0: none).
+    pub wext: i64,
+}
+
+impl LyricAssign {
+    pub(crate) fn read(e: &Element, kind: LyricKind) -> Self {
+        Self {
+            entnum: attr(e, "entnum"),
+            inci: attr(e, "inci"),
+            kind,
+            lyric_number: e.int("lyricNumber") as u32,
+            syll: e.int("syll") as u32,
+            wext: e.int("wext"),
+        }
+    }
+}
+
+/// `staffGroup`: staves joined by a bracket or brace (and, maybe, their
+/// barlines), from `startInst` to `endInst` in score order.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct StaffGroup {
+    /// 0 in modern files; a legacy staff list otherwise.
+    pub cmper1: u32,
+    /// The group's id.
+    pub cmper2: u32,
+    pub start_inst: u32,
+    pub end_inst: u32,
+    pub start_meas: u32,
+    pub end_meas: u32,
+    /// `bracket/id`: 0 none, 1 thick line, 2 bracket with straight hooks,
+    /// 3 piano brace, 6 bracket with curved hooks, 8 desk bracket.
+    pub bracket_style: i64,
+}
+
+impl StaffGroup {
+    /// The bracket style of a piano brace.
+    pub const PIANO_BRACE: i64 = 3;
+
+    pub(crate) fn read(e: &Element) -> Self {
+        Self {
+            cmper1: attr(e, "cmper1"),
+            cmper2: attr(e, "cmper2"),
+            start_inst: e.int("startInst") as u32,
+            end_inst: e.int("endInst") as u32,
+            start_meas: e.int("startMeas") as u32,
+            end_meas: e.int("endMeas") as u32,
+            bracket_style: e.child("bracket").map_or(0, |b| b.int("id")),
+        }
+    }
+}
+
+/// `crossStaff`: one note of an entry drawn on another staff.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CrossStaff {
+    pub entnum: u32,
+    pub inci: u32,
+    /// The note's id (`noteID`).
+    pub note_id: u32,
+    /// The staff it is drawn on (`instrument`).
+    pub staff: u32,
+}
+
+impl CrossStaff {
+    pub(crate) fn read(e: &Element) -> Self {
+        Self {
+            entnum: attr(e, "entnum"),
+            inci: attr(e, "inci"),
+            note_id: e.int("noteID") as u32,
+            staff: e.int("instrument") as u32,
+        }
+    }
+}
+
 fn attr(e: &Element, name: &str) -> u32 {
     e.attr_u32(name).unwrap_or(0)
 }

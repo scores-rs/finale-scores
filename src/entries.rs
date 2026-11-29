@@ -14,10 +14,21 @@ pub struct Entry {
     /// A note or chord; otherwise a rest.
     pub is_note: bool,
     pub grace_note: bool,
+    /// A grace note drawn with a slash (`slashGrace`).
+    pub slash_grace: bool,
+    /// Not played back (`noPlayback`).
+    pub no_playback: bool,
     /// Tuplets (`details/tupletDef`) start here.
     pub tuplet_start: bool,
     /// In its layer's second voice.
     pub v2: bool,
+    /// A beam starts here, or the entry stands alone: any beam breaks
+    /// before it (`beam`).
+    pub beam: bool,
+    /// The stem direction is fixed (`freezeStem`), up if `up_stem`.
+    pub freeze_stem: bool,
+    /// The stem points up (`upStem`; reliable only with `freeze_stem`).
+    pub up_stem: bool,
     pub notes: Vec<Note>,
 }
 
@@ -44,8 +55,13 @@ impl Entry {
             is_valid: e.flag("isValid"),
             is_note: e.flag("isNote"),
             grace_note: e.flag("graceNote"),
+            slash_grace: e.flag("slashGrace"),
+            no_playback: e.flag("noPlayback"),
             tuplet_start: e.flag("tupletStart"),
             v2: e.flag("v2"),
+            beam: e.flag("beam"),
+            freeze_stem: e.flag("freezeStem"),
+            up_stem: e.flag("upStem"),
             notes: e
                 .children_named("note")
                 .map(|n| Note {
